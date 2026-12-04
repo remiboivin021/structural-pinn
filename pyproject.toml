@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=77.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "structural-pinn"
+version = "0.1.0"
+description = "3D Structural Mechanics PINN Surrogate Model in PyTorch with PyVista visualization"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+    { name = "Rémi Boivin", email = "remiboivin021@gmail.com" }
+]
+keywords = ["PINN", "Physics-Informed Neural Networks", "FEA", "Surrogate Model", "PyTorch", "PyVista", "Computational Design"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+dependencies = [
+    "torch>=2.1.0",
+    "numpy>=1.24.0,<2.0.0",
+    "pyvista>=0.43.0",
+]
+
+[project.optional-dependencies]
+web = [
+    "streamlit>=1.32.0",
+    "stpyvista>=0.0.14",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.3.0",
+    "matplotlib>=3.8.0",
+    "pre-commit>=3.5.0",
+]
+docs = [
+    "mkdocs-material>=9.5.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/remiboivin021/structural-pinn"
+Documentation = "https://remiboivin021.github.io/structural-pinn/"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["structural_pinn*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# C90 = McCabe complexity, E/W = pycodestyle, F = Pyflakes, B = Bugbear,
+# SIM = simplifications, I = isort, UP = pyupgrade
+select = ["C90", "E", "W", "F", "B", "SIM", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10

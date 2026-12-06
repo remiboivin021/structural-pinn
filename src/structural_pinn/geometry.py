@@ -43,6 +43,13 @@ class Beam:
                 positive, or if ``h_min`` is greater than ``h_max``.
         """
 
+        if not all(x > 0 for x in (self.length, self.width, self.h_min)):
+            raise ValueError(
+                f"Dimensions must be > 0, got length={self.length}, width={self.width}, h_min={self.h_min}"  # noqa: E501
+            )
+        if self.h_min > self.h_max:
+            raise ValueError(f"h_min must be <= h_max, got h_min={self.h_min}, h_max={self.h_max}")
+
     def sample_interior(self, n: int) -> tuple[torch.Tensor, torch.Tensor]:
         """Draw uniform collocation points inside the beam.
 
@@ -63,6 +70,14 @@ class Beam:
             - ``xyz``: coordinates, shape ``(n, 3)``, columns ``x, y, z``.
             - ``h``: thickness of each point's beam, shape ``(n, 1)``.
         """
+
+        u = torch.rand(n, 4)
+        h = self.h_min + (self.h_max - self.h_min) * u[:, 0:1]
+        x = self.length * u[:, 1:2]
+        y = self.width * u[:, 2:3]
+        z = h * u[:, 3:4]
+        xyz = torch.cat([x, y, z], dim=1)
+        return xyz, h
 
     def sample_face(self, face: str, n: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Draw uniform collocation points on one face of the beam.

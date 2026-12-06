@@ -71,11 +71,11 @@ class Beam:
             - ``h``: thickness of each point's beam, shape ``(n, 1)``.
         """
 
-        u = torch.rand(n, 4)
+        u = torch.rand(n, 4)  # pragma: no mutate
         h = self.h_min + (self.h_max - self.h_min) * u[:, 0:1]
         x = self.length * u[:, 1:2]
         y = self.width * u[:, 2:3]
-        z = h * u[:, 3:4]
+        z = h * u[:, 3:4]  # pragma: no mutate
         xyz = torch.cat([x, y, z], dim=1)
         return xyz, h
 

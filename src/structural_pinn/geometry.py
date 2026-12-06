@@ -2,6 +2,15 @@ from dataclasses import dataclass
 
 import torch
 
+_FACES = {
+    "x0": (0, (-1.0, 0.0, 0.0)),
+    "xL": (0, (1.0, 0.0, 0.0)),
+    "y0": (1, (0.0, -1.0, 0.0)),
+    "yW": (1, (0.0, 1.0, 0.0)),
+    "z0": (2, (0.0, 0.0, -1.0)),
+    "zH": (2, (0.0, 0.0, 1.0)),
+}
+
 
 @dataclass(frozen=True)
 class Beam:
@@ -115,3 +124,20 @@ class Beam:
         Raises:
             ValueError: If ``face`` is not one of the six names above.
         """
+
+        if face not in _FACES:
+            raise ValueError(f"Unknown face {face}, expected one of x0, xL, y0, yW, z0, zH")
+
+        xyz, h = self.sample_interior(n)
+        axis, direction = _FACES[face]
+        value = {
+            "x0": 0.0,
+            "xL": self.length,
+            "y0": 0.0,
+            "yW": self.width,
+            "z0": 0.0,
+            "zH": h,
+        }[face]
+        xyz[:, axis : axis + 1] = value
+        normal = torch.tensor(direction).expand(n, 3)
+        return xyz, h, normal

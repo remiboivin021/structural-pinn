@@ -1,0 +1,87 @@
+import torch
+from torch import nn
+
+
+class MixedMLP(nn.Module):
+    """Mixed-formulation network that predicts displacement and stress.
+
+    The network maps a collocation point and its design variables to the
+    displacement u and the stress sigma at that point. Predicting sigma
+    directly, instead of deriving it from u, keeps the physics residuals
+    at first-order derivatives, which trains more stably than the
+    second-order derivatives of a displacement-only network.
+
+    The physics loss differentiates the outputs with respect to the
+    inputs, so every activation must be smooth: tanh is used, not ReLU,
+    whose second derivative is zero everywhere.
+
+    ======  =====  ==================================
+    tensor  width  columns
+    ======  =====  ==================================
+    input   5      x, y, z, H, F
+    u       3      u_x, u_y, u_z
+    sigma   6      s_xx, s_yy, s_zz, s_xy, s_yz, s_xz
+    ======  =====  ==================================
+
+    sigma holds the six independent components of the symmetric stress
+    tensor, in Voigt order. All quantities use the same unit system as
+    the geometry (SI: metres, newtons, pascals).
+
+    Attributes:
+        N_INPUTS: Number of input columns.
+        N_U: Number of displacement components.
+        N_SIGMA: Number of independent stress components.
+        net: Fully connected layers, from N_INPUTS to N_U + N_SIGMA.
+    """
+
+    N_INPUTS = 5  # x, y, z, H, F
+    N_U = 3  # ux, uy, uz
+    N_SIGMA = 6  # sxx, syy, szz, sxy, syz, sxz
+
+    def __init__(self, hidden: int = 64, depth: int = 4):
+        """Build the fully connected layers.
+
+        Args:
+            hidden: Number of neurons in each hidden layer.
+            depth: Number of hidden layers.
+        """
+        super().__init__()
+        in_features = self.N_INPUTS
+        layers = []
+
+        for _ in range(depth):
+            layers.append(nn.Linear(in_features, hidden))
+            layers.append(nn.Tanh())
+            in_features = hidden
+        layers.append(nn.Linear(in_features, self.N_U + self.N_SIGMA))
+        self.net = nn.Sequential(*layers)
+
+    def forward(self, inputs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Predict displacement and stress at each input point.
+
+        Call it as ``model(inputs)``, not ``model.forward(inputs)``:
+        ``nn.Module.__call__`` runs the registered hooks, then this method.
+
+        Args:
+            inputs: One row per point, shape ``(n, 5)``, columns
+                ``x, y, z, H, F``. Set ``requires_grad`` on it to
+                differentiate the outputs with respect to the inputs.
+
+        Returns:
+            A tuple ``(u, sigma)``:
+
+            - ``u``: displacement, shape ``(n, 3)``.
+            - ``sigma``: stress in Voigt order, shape ``(n, 6)``.
+
+        Raises:
+            ValueError: If ``inputs`` does not have 5 columns.
+        """
+        if inputs.shape[1] != self.N_INPUTS:
+            raise ValueError(
+                f"Expected {self.N_INPUTS} input columns (x, y, z, H, F), got {inputs.shape[1]}"
+            )
+        out = self.net(inputs)
+        u = out[:, : self.N_U]
+        sigma = out[:, self.N_U :]
+
+        return (u, sigma)

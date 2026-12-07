@@ -46,6 +46,15 @@ class MixedMLP(nn.Module):
             depth: Number of hidden layers.
         """
         super().__init__()
+        in_features = self.N_INPUTS
+        layers = []
+
+        for _ in range(depth):
+            layers.append(nn.Linear(in_features, hidden))
+            layers.append(nn.Tanh())
+            in_features = hidden
+        layers.append(nn.Linear(in_features, self.N_U + self.N_SIGMA))
+        self.net = nn.Sequential(*layers)
 
     def forward(self, inputs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Predict displacement and stress at each input point.
@@ -67,3 +76,12 @@ class MixedMLP(nn.Module):
         Raises:
             ValueError: If ``inputs`` does not have 5 columns.
         """
+        if inputs.shape[1] != self.N_INPUTS:
+            raise ValueError(
+                f"Expected {self.N_INPUTS} input columns (x, y, z, H, F), got {inputs.shape[1]}"
+            )
+        out = self.net(inputs)
+        u = out[:, : self.N_U]
+        sigma = out[:, self.N_U :]
+
+        return (u, sigma)

@@ -64,3 +64,28 @@ def test_model_is_deterministic_with_seed():
 
     assert torch.equal(u1, u2)
     assert torch.equal(sigma1, sigma2)
+
+
+@pytest.mark.parametrize("n", [1, 10])
+def test_model_clamped_end_has_zero_displacement(model, n):
+    inputs = torch.rand(n, MixedMLP.N_INPUTS)
+    inputs[:, 0] = 0
+    u, _ = model(inputs)
+
+    assert torch.equal(u, torch.zeros_like(u))
+
+
+@pytest.mark.parametrize("n", [1, 10])
+def test_model_clamped_end_keeps_stress(model, n):
+    inputs = torch.rand(n, MixedMLP.N_INPUTS)
+    inputs[:, 0] = 0
+    _, sigma = model(inputs)
+    assert sigma.abs().sum() > 0
+
+
+@pytest.mark.parametrize("n", [1, 10])
+def test_model_displacement_nonzero_away_from_clamp(model, n):
+    inputs = torch.rand(n, MixedMLP.N_INPUTS)
+    inputs[:, 0] = 0.5
+    u, _ = model(inputs)
+    assert u.abs().sum() > 0

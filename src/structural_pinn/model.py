@@ -15,6 +15,11 @@ class MixedMLP(nn.Module):
     inputs, so every activation must be smooth: tanh is used, not ReLU,
     whose second derivative is zero everywhere.
 
+    The clamped end at x = 0 is a hard constraint: the raw displacement
+    is multiplied by x, so u is exactly zero there for any weights and
+    the loss needs no clamp term. sigma is left free, since the stress
+    is largest at the clamp.
+
     ======  =====  ==================================
     tensor  width  columns
     ======  =====  ==================================
@@ -70,7 +75,8 @@ class MixedMLP(nn.Module):
         Returns:
             A tuple ``(u, sigma)``:
 
-            - ``u``: displacement, shape ``(n, 3)``.
+            - ``u``: displacement, shape ``(n, 3)``, exactly zero where
+              ``x = 0``.
             - ``sigma``: stress in Voigt order, shape ``(n, 6)``.
 
         Raises:
@@ -81,7 +87,8 @@ class MixedMLP(nn.Module):
                 f"Expected {self.N_INPUTS} input columns (x, y, z, H, F), got {inputs.shape[1]}"
             )
         out = self.net(inputs)
-        u = out[:, : self.N_U]
+        u_raw = out[:, : self.N_U]
+        u = u_raw * inputs[:, 0:1]
         sigma = out[:, self.N_U :]
 
         return (u, sigma)

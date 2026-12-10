@@ -207,3 +207,30 @@ def load_residual(
     zero = torch.zeros_like(f)
     prescribed = torch.cat([zero, zero, -f / (width * h)], dim=1)
     return traction(sigma, normal) - prescribed
+
+
+def von_mises(sigma: torch.Tensor) -> torch.Tensor:
+    """Von Mises equivalent stress.
+
+    The yield criterion compares this scalar with the yield strength of
+    the material. It depends only on the deviatoric part of the stress,
+    so a hydrostatic pressure leaves it unchanged:
+
+        sqrt(((s_xx - s_yy)^2 + (s_yy - s_zz)^2 + (s_zz - s_xx)^2) / 2
+             + 3 (s_xy^2 + s_yz^2 + s_xz^2))
+
+    The square root has an infinite derivative at zero, so the gradient
+    is not finite at a stress-free point. Use it to evaluate a design,
+    not inside a training loss.
+
+    Args:
+        sigma: Stress in Voigt order, shape ``(n, 6)``, columns
+            ``s_xx, s_yy, s_zz, s_xy, s_yz, s_xz``.
+
+    Returns:
+        The equivalent stress, shape ``(n, 1)``, always >= 0.
+    """
+    s_xx, s_yy, s_zz, s_xy, s_yz, s_xz = sigma.split(1, dim=1)
+    normal = ((s_xx - s_yy) ** 2 + (s_yy - s_zz) ** 2 + (s_zz - s_xx) ** 2) / 2
+    shear = 3 * (s_xy**2 + s_yz**2 + s_xz**2)
+    return torch.sqrt(normal + shear)

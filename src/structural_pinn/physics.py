@@ -150,3 +150,60 @@ def constitutive_residual(
         dim=1,
     )
     return sigma - hooke
+
+
+def traction(sigma: torch.Tensor, normal: torch.Tensor) -> torch.Tensor:
+    """Traction vector sigma . n on a surface.
+
+    Each point uses its own stress and its own unit normal, for example
+    the outward normals returned by ``Beam.sample_face``. On a free face
+    the traction must be zero, so this vector is the residual there.
+
+    Args:
+        sigma: Stress in Voigt order, shape ``(n, 6)``, columns
+            ``s_xx, s_yy, s_zz, s_xy, s_yz, s_xz``.
+        normal: Unit outward normal, shape ``(n, 3)``.
+
+    Returns:
+        The traction ``(t_x, t_y, t_z)``, shape ``(n, 3)``.
+    """
+    s_xx, s_yy, s_zz, s_xy, s_yz, s_xz = sigma.split(1, dim=1)
+    n_x, n_y, n_z = normal.split(1, dim=1)
+    return torch.cat(
+        [
+            s_xx * n_x + s_xy * n_y + s_xz * n_z,
+            s_xy * n_x + s_yy * n_y + s_yz * n_z,
+            s_xz * n_x + s_yz * n_y + s_zz * n_z,
+        ],
+        dim=1,
+    )
+
+
+def load_residual(
+    sigma: torch.Tensor,
+    inputs: torch.Tensor,
+    normal: torch.Tensor,
+    width: float,
+) -> torch.Tensor:
+    """Residual of the traction condition on the loaded end, x = L.
+
+    The load F of each point is a total force pointing down, along -z.
+    It is spread uniformly over the end face of that point's beam, whose
+    area is W x H, so the prescribed traction is (0, 0, -F / (W H)). A
+    positive F therefore bends the beam downwards.
+
+    Args:
+        sigma: Stress in Voigt order, shape ``(n, 6)``.
+        inputs: Points on the loaded face, shape ``(n, 5)``, columns
+            ``x, y, z, H, F``. H and F are read per point.
+        normal: Unit outward normal of the loaded face, shape ``(n, 3)``.
+        width: Beam width W, the same for every point.
+
+    Returns:
+        The residual ``sigma . n - t_prescribed``, shape ``(n, 3)``. It
+        is zero where the stress carries the applied load.
+    """
+    _, _, _, h, f = inputs.split(1, dim=1)
+    zero = torch.zeros_like(f)
+    prescribed = torch.cat([zero, zero, -f / (width * h)], dim=1)
+    return traction(sigma, normal) - prescribed

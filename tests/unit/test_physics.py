@@ -10,6 +10,7 @@ from structural_pinn.physics import (
     load_residual,
     spatial_gradient,
     traction,
+    von_mises,
 )
 
 N_INPUTS = 5
@@ -324,3 +325,45 @@ def test_load_residual_is_plain_traction_without_load():
     normal = torch.tensor(LOADED_NORMAL).expand(n, 3)
     residual = load_residual(sigma, inputs, normal, WIDTH)
     assert torch.allclose(residual, traction(sigma, normal))
+
+
+# von_mises
+
+
+@pytest.mark.parametrize("n", [1, 10])
+def test_von_mises_shape(n):
+    assert von_mises(torch.rand(n, 6)).shape == (n, 1)
+
+
+@pytest.mark.parametrize("column", [0, 1, 2])
+@pytest.mark.parametrize("value", [5.0, -5.0])
+def test_von_mises_uniaxial_stress_is_its_magnitude(column, value):
+    sigma = torch.zeros(10, 6)
+    sigma[:, column] = value
+    assert torch.allclose(von_mises(sigma), torch.full((10, 1), abs(value)))
+
+
+@pytest.mark.parametrize("column", [3, 4, 5])
+def test_von_mises_pure_shear_is_sqrt3_tau(column):
+    sigma = torch.zeros(10, 6)
+    sigma[:, column] = 2.0
+    assert torch.allclose(von_mises(sigma), torch.full((10, 1), 2.0 * 3**0.5))
+
+
+def test_von_mises_ignores_hydrostatic_pressure():
+    sigma = torch.rand(10, 6)
+    pressure = torch.zeros(10, 6)
+    pressure[:, :3] = 7.0
+    assert torch.allclose(von_mises(sigma + pressure), von_mises(sigma), atol=1e-5)
+
+
+def test_von_mises_combined_stress():
+    # 1/2 ((1-2)^2 + (2-3)^2 + (3-1)^2) + 3 (4^2 + 5^2 + 6^2) = 3 + 231 = 234
+    sigma = torch.tensor(VOIGT_1_TO_6).expand(10, 6)
+    assert torch.allclose(von_mises(sigma), torch.full((10, 1), 234**0.5))
+
+
+def test_von_mises_uses_each_point_own_stress():
+    sigma = torch.zeros(2, 6)
+    sigma[1, 0] = 3.0
+    assert torch.equal(von_mises(sigma), torch.tensor([[0.0], [3.0]]))

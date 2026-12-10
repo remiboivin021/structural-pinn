@@ -36,6 +36,8 @@ class MixedMLP(nn.Module):
         N_INPUTS: Number of input columns.
         N_U: Number of displacement components.
         N_SIGMA: Number of independent stress components.
+        DEFAULT_HIDDEN: Default number of neurons per hidden layer.
+        DEFAULT_DEPTH: Default number of hidden layers.
         net: Fully connected layers, from N_INPUTS to N_U + N_SIGMA.
     """
 
@@ -43,7 +45,11 @@ class MixedMLP(nn.Module):
     N_U = 3  # ux, uy, uz
     N_SIGMA = 6  # sxx, syy, szz, sxy, syz, sxz
 
-    def __init__(self, hidden: int = 64, depth: int = 4):
+    # Tuning values, expected to change: no test pins them.
+    DEFAULT_HIDDEN = 64
+    DEFAULT_DEPTH = 4
+
+    def __init__(self, hidden: int = DEFAULT_HIDDEN, depth: int = DEFAULT_DEPTH):
         """Build the fully connected layers.
 
         Args:

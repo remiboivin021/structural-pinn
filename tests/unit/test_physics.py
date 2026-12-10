@@ -7,7 +7,9 @@ from structural_pinn.physics import (
     Material,
     constitutive_residual,
     equilibrium_residual,
+    load_residual,
     spatial_gradient,
+    traction,
 )
 
 N_INPUTS = 5
@@ -219,3 +221,106 @@ def test_constitutive_residual_is_sigma_minus_hooke(unit_material):
     residual = constitutive_residual(u, torch.zeros(10, 6), inputs, unit_material)
     expected = -torch.tensor([3.0, 1.0, 1.0, 0.0, 0.0, 0.0]).expand(10, 6)
     assert torch.allclose(residual, expected, atol=1e-6)
+
+
+# traction
+
+# Distinct Voigt values s_xx..s_xz = 1..6, so every column of the traction
+# tells which stress components it used.
+VOIGT_1_TO_6 = (1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
+
+
+@pytest.mark.parametrize("n", [1, 10])
+def test_traction_shape(n):
+    sigma = torch.rand(n, 6)
+    normal = torch.tensor([1.0, 0.0, 0.0]).expand(n, 3)
+    assert traction(sigma, normal).shape == (n, 3)
+
+
+@pytest.mark.parametrize(
+    ("normal", "expected"),
+    [
+        # sigma . n picks column j of the symmetric tensor for n = e_j
+        ((1.0, 0.0, 0.0), (1.0, 4.0, 6.0)),  # (s_xx, s_xy, s_xz)
+        ((0.0, 1.0, 0.0), (4.0, 2.0, 5.0)),  # (s_xy, s_yy, s_yz)
+        ((0.0, 0.0, 1.0), (6.0, 5.0, 3.0)),  # (s_xz, s_yz, s_zz)
+        ((-1.0, 0.0, 0.0), (-1.0, -4.0, -6.0)),
+        ((0.0, -1.0, 0.0), (-4.0, -2.0, -5.0)),
+        ((0.0, 0.0, -1.0), (-6.0, -5.0, -3.0)),
+    ],
+)
+def test_traction_on_each_face_normal(normal, expected):
+    sigma = torch.tensor(VOIGT_1_TO_6).expand(10, 6)
+    result = traction(sigma, torch.tensor(normal).expand(10, 3))
+    assert torch.allclose(result, torch.tensor(expected).expand(10, 3))
+
+
+def test_traction_is_linear_in_the_normal():
+    sigma = torch.rand(10, 6)
+    normal = torch.nn.functional.normalize(torch.rand(10, 3), dim=1)
+    e = torch.eye(3)
+    expected = sum(normal[:, j : j + 1] * traction(sigma, e[j].expand(10, 3)) for j in range(3))
+    assert torch.allclose(traction(sigma, normal), expected)
+
+
+def test_traction_uses_each_point_own_stress():
+    sigma = torch.zeros(2, 6)
+    sigma[1, 0] = 7.0
+    normal = torch.tensor([1.0, 0.0, 0.0]).expand(2, 3)
+    expected = torch.tensor([[0.0, 0.0, 0.0], [7.0, 0.0, 0.0]])
+    assert torch.equal(traction(sigma, normal), expected)
+
+
+# load_residual
+
+WIDTH = 0.1
+LOADED_NORMAL = (1.0, 0.0, 0.0)
+
+
+def _loaded_face_inputs(n):
+    """Points on x = L with distinct H and F per point."""
+    inputs = torch.rand(n, N_INPUTS)
+    inputs[:, 3] = torch.linspace(0.05, 0.2, n)  # H
+    inputs[:, 4] = torch.linspace(100.0, 1000.0, n)  # F
+    return inputs
+
+
+@pytest.mark.parametrize("n", [1, 10])
+def test_load_residual_shape(n):
+    inputs = _loaded_face_inputs(n)
+    normal = torch.tensor(LOADED_NORMAL).expand(n, 3)
+    assert load_residual(torch.zeros(n, 6), inputs, normal, WIDTH).shape == (n, 3)
+
+
+@pytest.mark.parametrize("n", [1, 10])
+def test_load_residual_is_zero_for_uniform_downward_shear(n):
+    inputs = _loaded_face_inputs(n)
+    h, f = inputs[:, 3:4], inputs[:, 4:5]
+    sigma = torch.zeros(n, 6)
+    sigma[:, 5:6] = -f / (WIDTH * h)  # s_xz carries the load, spread over W x H
+    normal = torch.tensor(LOADED_NORMAL).expand(n, 3)
+    residual = load_residual(sigma, inputs, normal, WIDTH)
+    assert torch.allclose(residual, torch.zeros(n, 3))
+
+
+def test_load_residual_resultant_equals_applied_force():
+    # On a stress-free face the residual is minus the prescribed traction.
+    # Integrated over the face area W x H, that traction must give (0, 0, -F).
+    n = 10
+    inputs = _loaded_face_inputs(n)
+    h, f = inputs[:, 3:4], inputs[:, 4:5]
+    normal = torch.tensor(LOADED_NORMAL).expand(n, 3)
+    prescribed = -load_residual(torch.zeros(n, 6), inputs, normal, WIDTH)
+    resultant = prescribed * WIDTH * h
+    expected = torch.cat([torch.zeros(n, 2), -f], dim=1)
+    assert torch.allclose(resultant, expected)
+
+
+def test_load_residual_is_plain_traction_without_load():
+    n = 10
+    inputs = _loaded_face_inputs(n)
+    inputs[:, 4] = 0.0
+    sigma = torch.rand(n, 6)
+    normal = torch.tensor(LOADED_NORMAL).expand(n, 3)
+    residual = load_residual(sigma, inputs, normal, WIDTH)
+    assert torch.allclose(residual, traction(sigma, normal))

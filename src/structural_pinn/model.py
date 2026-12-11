@@ -1,6 +1,8 @@
 import torch
 from torch import nn
 
+from structural_pinn.scaling import Scaling
+
 
 class MixedMLP(nn.Module):
     """Mixed-formulation network that predicts displacement and stress.
@@ -16,9 +18,15 @@ class MixedMLP(nn.Module):
     whose second derivative is zero everywhere.
 
     The clamped end at x = 0 is a hard constraint: the raw displacement
-    is multiplied by x, so u is exactly zero there for any weights and
-    the loss needs no clamp term. sigma is left free, since the stress
-    is largest at the clamp.
+    is multiplied by x / L_ref, so u is exactly zero there for any
+    weights and the loss needs no clamp term. sigma is left free, since
+    the stress is largest at the clamp.
+
+    The layers work on dimensionless values of order one. A ``Scaling``
+    maps the physical inputs to [-1, 1] before the first layer and turns
+    the raw outputs back into physical units: u_ref for u, sigma_ref for
+    sigma. The clamp factor uses the physical x, which is exactly zero on
+    the clamped face, not the normalized x, which is -1 there.
 
     ======  =====  ==================================
     tensor  width  columns
@@ -39,6 +47,7 @@ class MixedMLP(nn.Module):
         DEFAULT_HIDDEN: Default number of neurons per hidden layer.
         DEFAULT_DEPTH: Default number of hidden layers.
         net: Fully connected layers, from N_INPUTS to N_U + N_SIGMA.
+        scaling: Input bounds and output scales.
     """
 
     N_INPUTS = 5  # x, y, z, H, F
@@ -49,14 +58,22 @@ class MixedMLP(nn.Module):
     DEFAULT_HIDDEN = 64
     DEFAULT_DEPTH = 4
 
-    def __init__(self, hidden: int = DEFAULT_HIDDEN, depth: int = DEFAULT_DEPTH):
+    def __init__(
+        self,
+        hidden: int = DEFAULT_HIDDEN,
+        depth: int = DEFAULT_DEPTH,
+        scaling: Scaling | None = None,
+    ):
         """Build the fully connected layers.
 
         Args:
             hidden: Number of neurons in each hidden layer.
             depth: Number of hidden layers.
+            scaling: Input bounds and output scales. Defaults to
+                ``Scaling.identity()``, which changes nothing.
         """
         super().__init__()
+        self.scaling = Scaling.identity() if scaling is None else scaling
         in_features = self.N_INPUTS
         layers = []
 
@@ -92,9 +109,11 @@ class MixedMLP(nn.Module):
             raise ValueError(
                 f"Expected {self.N_INPUTS} input columns (x, y, z, H, F), got {inputs.shape[1]}"
             )
-        out = self.net(inputs)
+        scaling = self.scaling
+        out = self.net(scaling.normalize_inputs(inputs))
         u_raw = out[:, : self.N_U]
-        u = u_raw * inputs[:, 0:1]
-        sigma = out[:, self.N_U :]
+        clamp = inputs[:, 0:1] / scaling.length
+        u = scaling.displacement * clamp * u_raw
+        sigma = scaling.stress * out[:, self.N_U :]
 
         return (u, sigma)

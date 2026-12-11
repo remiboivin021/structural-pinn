@@ -1,8 +1,14 @@
 import pytest
+import torch
 from torch import manual_seed
 
 from structural_pinn.geometry import Beam
 from structural_pinn.model import MixedMLP
+
+# mutmut forks a worker per mutant. A torch thread pool started before the
+# fork deadlocks in the child, which mutmut reports as a timeout. The test
+# tensors are small, so one thread costs nothing.
+torch.set_num_threads(1)
 
 
 @pytest.fixture
